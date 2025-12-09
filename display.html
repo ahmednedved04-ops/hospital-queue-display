@@ -1,0 +1,424 @@
+<!DOCTYPE html>
+<html lang="ar">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>شاشة العرض - المستشفى</title>   
+<style>
+/* **إضافة CSS الخلفية المشتركة** */
+body { font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; display:flex; padding:15px; justify-content:center; align-items:flex-start; min-height:100vh; margin:0; direction: rtl; background-color: #f4f7f6; } 
+#bg-video { position:fixed; top:0; left:0; width:100%; height:100%; object-fit:cover; z-index:0; opacity:0.8; }
+#logo-bg { position:fixed; top:50%; left:50%; width:300px; height:300px; background: url('logo.png') no-repeat center/contain; opacity:0.08; transform: translate(-50%, -50%); z-index:0; transition: opacity 2s ease-in-out; }
+
+/* الحاوية الرئيسية التي تقسم الشاشة */
+#main-layout {
+    display: flex;
+    gap: 15px;
+    width: 100%;
+    max-width: 1920px; 
+    height: calc(100vh - 30px - 50px); 
+    position: relative;
+    z-index: 1;
+}
+
+/* المنطقة الرئيسية لعرض الوسائط (نسبة 75%) */
+#media-main {
+    flex-grow: 1;
+    width: 75%; 
+    height: 100%;
+    background: #e9ecef;
+    border-radius: 15px;
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    overflow: hidden;
+    position: relative;
+    box-shadow: 0 8px 25px rgba(0,0,0,0.1);
+}
+
+#mediaContainer {
+    width: 100%;
+    height: 100%;
+    display: flex;
+    justify-content: center;
+    align-items: center;
+}
+
+#uploadedMedia {
+    max-width: 100%;
+    max-height: 100%;
+    object-fit: contain; 
+    border-radius: 15px;
+}
+
+/* الشريط الجانبي لعرض الكروت (نسبة 25%) */
+#cards-sidebar {
+    width: 25%; 
+    min-width: 300px;
+    max-height: 100%;
+    padding: 15px;
+    background: rgba(255, 255, 255, 0.95);
+    border-radius: 15px;
+    box-shadow: 0 4px 15px rgba(0,0,0,0.15);
+    display: flex;
+    flex-direction: column;
+}
+
+/* **حاوية لرأس الشريط الجانبي (الشعار والعنوان)** */
+#sidebar-header {
+    display: flex;
+    align-items: center;
+    justify-content: center; 
+    gap: 10px; 
+    border-bottom: 2px solid #007bff;
+    padding-bottom: 5px;
+    margin-top: 0;
+    margin-bottom: 15px;
+}
+#sidebar-header h3 {
+    color:#1e3c72; 
+    margin: 0; 
+}
+
+
+/* حاوية الكروت: شبكة 2 عمود مع إجبار الصفوف على تقاسم المساحة (لإزالة السكرول) */
+#cardsContainer {
+    display: grid;
+    grid-template-columns: 1fr 1fr; 
+    grid-auto-rows: 1fr; 
+    gap: 10px; 
+    flex-grow: 1; 
+    overflow-y: hidden; 
+    padding-left: 0; 
+}
+
+/* تصميم الكارت لشبكة 2x3 */
+.card { 
+    background: linear-gradient(135deg, #f0f7ff, #ffffff); 
+    border: 1px solid #cce5ff;
+    border-radius:12px;
+    height: auto; 
+    padding:8px; 
+    text-align: right; 
+    position: relative; 
+    z-index:1; 
+    box-shadow:0 3px 10px rgba(0,0,0,0.05); 
+    transition: all 0.4s ease;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+}
+.card:hover { transform: translateY(-2px); box-shadow: 0 8px 15px rgba(0,0,0,0.1); }
+
+.card-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 3px;
+}
+.card-icon { 
+    font-size: 24px; 
+    color: #007bff; 
+    line-height: 1;
+}
+.card h2 { margin:0; font-size:15px; color:#1e3c72; font-weight: bold; }
+.card p { margin:1px 0; color:#555; font-size:13px; } 
+.patient-number { 
+    font-weight: 700; 
+    color:#dc3545; 
+    font-size:20px; 
+    display: inline-block;
+    min-width: 35px;
+    text-align: center;
+    background: #ffebe8;
+    border-radius: 4px;
+    padding: 2px 5px; 
+    line-height: 1;
+    transition: all 0.5s ease;
+}
+
+/* الرسوم المتحركة للتنبيه */
+.highlight { animation: highlightAnim 0.8s ease; }
+@keyframes highlightAnim { 0% { transform:scale(1); opacity:1; color:#d9534f; } 50% { transform:scale(1.2); opacity:0.8; color:#ffeb3b; } 100% { transform:scale(1); opacity:1; color:#d9534f; } }
+.card.centered { transform: scale(1.1); box-shadow: 0 10px 30px rgba(0,0,0,0.4); z-index:5000 !important; }
+
+/* شريط الرسائل - التعديلات لتجنب الظهور فوق اللوجو والاسم */
+#newsTickerWrap { 
+    position: fixed; bottom:0; left:0; right:0; z-index:2000; 
+    background: rgba(30,60,114,0.98); color:#fff; 
+    display:flex; align-items:center; 
+    height: 50px; 
+}
+
+/* مناطق اللوجو واسم المستشفى الثابتة لتغطية النص المتحرك */
+#tickerLogoWrap, #hospitalNameWrap {
+    padding: 0 15px; 
+    z-index: 10;
+    height: 100%;
+    display: flex;
+    align-items: center;
+    background: rgba(30,60,114,0.98); 
+    box-shadow: 0 0 10px rgba(0,0,0,0.5); 
+}
+
+/* الحاوية التي تقص النص المتحرك */
+#tickerScroller {
+    flex: 1;
+    overflow: hidden; 
+    height: 100%;
+    display: flex;
+    align-items: center;
+}
+#tickerText { 
+    white-space:nowrap; 
+    position:relative; 
+    font-size: 24px; 
+    font-weight: 800;
+}
+/* السرعة ثابتة الآن */
+@keyframes scrollNews { 0% { transform: translateX(100%); } 100% { transform: translateX(-100%); } }
+</style>
+</head>
+<body>
+<video autoplay muted loop id="bg-video">
+    <source src="video.mp4" type="video/mp4">
+</video>
+<div id="logo-bg"></div>
+
+<div id="main-layout">
+    <div id="media-main">
+        <div id="mediaContainer">
+            <p style="color:#555; font-size:24px;">تحميل الوسائط...</p>
+        </div>
+    </div>
+    
+    <div id="cards-sidebar">
+        <div id="sidebar-header">
+            <img src="logo.png" style="height: 25px;"/>
+            <h3>الأطباء في الخدمة</h3>
+        </div>
+        <div id="cardsContainer"></div>
+    </div>
+</div>
+
+<div id="newsTickerWrap">
+  <div id="tickerLogoWrap"><img src="logo.png" style="height:35px;"></div>
+  <div id="tickerScroller">
+    <div id="tickerText"></div>
+  </div>
+  <div id="hospitalNameWrap" style="margin-left:auto; font-weight:bold; font-size: 18px;">مستشفى الشيخ بدوي</div>
+</div>
+
+<script>
+// ===================================
+// إعداد IndexedDB لاسترجاع الوسائط (Blob)
+// ===================================
+let db;
+const DB_NAME = 'QueueSystemDB';
+const DB_VERSION = 1;
+const STORE_NAME = 'mediaStore';
+
+function openDB() {
+    return new Promise((resolve, reject) => {
+        const request = indexedDB.open(DB_NAME, DB_VERSION);
+        request.onsuccess = function(e) {
+            db = e.target.result;
+            resolve(db);
+        };
+        request.onerror = function(e) {
+            reject(e.target.error);
+        };
+    });
+}
+
+function getMedia() {
+    return new Promise(async (resolve, reject) => {
+        try {
+            await openDB();
+            const transaction = db.transaction([STORE_NAME], 'readonly');
+            const store = transaction.objectStore(STORE_NAME);
+            const request = store.get('currentMedia');
+
+            request.onsuccess = function() {
+                const result = request.result;
+                if (result && result.file) {
+                    const blobUrl = URL.createObjectURL(result.file);
+                    resolve({ url: blobUrl, mimeType: result.mimeType });
+                } else {
+                    resolve(null);
+                }
+            };
+
+            request.onerror = function(e) {
+                reject(e.target.error);
+            };
+        } catch (error) {
+            resolve(null); 
+        }
+    });
+}
+
+// ===================================
+// عرض الكروت والوسائط
+// ===================================
+let previousData = {};
+const ding = new Audio("ding.mp3"); 
+
+function renderCards(){
+    const container = document.getElementById('cardsContainer');
+    const data = JSON.parse(localStorage.getItem('doctorsData')||'{}');
+    // لضمان عرض 6 كروت فقط، يتم تقييد المفاتيح المعروضة
+    const keys = Object.keys(data).slice(0, 6); 
+    container.innerHTML='';
+
+    if(keys.length===0){
+        container.innerHTML='<p style="color:#555; font-size:16px; width:100%; text-align:center;">لا توجد أي عيادات حالياً</p>';
+        return;
+    }
+
+    keys.forEach((key,i)=>{
+        const doc = data[key];
+        if(!doc || !doc.name || !doc.clinic) return;
+
+        let card = document.createElement('div');
+        card.className='card';
+        card.dataset.key = key;
+
+        card.innerHTML=`
+            <div class="card-header">
+                <h2 style="flex-grow: 1;">د\\ ${doc.name}</h2>
+                <span class="card-icon">🩺</span>
+            </div>
+            <p><strong>العيادة:</strong> ${doc.clinic}</p>
+            <div style="display: flex; justify-content: space-around; margin-top: 5px;">
+                <p>كشف: <span class="patient-number" id="kashf${i}">${doc.kashf}</span></p>
+                <p>استشارة: <span class="patient-number" id="estshara${i}">${doc.est}</span></p>
+            </div>
+        `;
+       
+        container.appendChild(card);
+
+        if(previousData[key]){
+            if(previousData[key].kashf !== doc.kashf) triggerFlash(card, `kashf${i}`);
+            if(previousData[key].est !== doc.est) triggerFlash(card, `estshara${i}`);
+        }
+    });
+
+    previousData = JSON.parse(JSON.stringify(data));
+}
+
+async function renderMedia(){
+    const mediaContainer = document.getElementById('mediaContainer');
+    const media = await getMedia(); 
+    
+    mediaContainer.innerHTML = '';
+
+    if (media && media.url) {
+        let mediaElement;
+        
+        if (media.mimeType.startsWith('video')) {
+            mediaElement = document.createElement('video');
+            mediaElement.setAttribute('autoplay', '');
+            mediaElement.setAttribute('loop', '');
+            mediaElement.setAttribute('muted', '');
+            mediaElement.setAttribute('controls', 'false');
+            mediaElement.id = 'uploadedMedia';
+            mediaElement.src = media.url;
+        } else if (media.mimeType.startsWith('image')) {
+            mediaElement = document.createElement('img');
+            mediaElement.id = 'uploadedMedia';
+            mediaElement.src = media.url;
+        }
+
+        if (mediaElement) {
+             mediaContainer.appendChild(mediaElement);
+        } else {
+             mediaContainer.innerHTML = '<p style="color:#555; font-size:24px;">يرجى رفع فيديو أو صورة من لوحة التحكم لعرضها هنا.</p>';
+        }
+
+    } else {
+         mediaContainer.innerHTML = '<p style="color:#555; font-size:24px;">يرجى رفع فيديو أو صورة من لوحة التحكم لعرضها هنا.</p>';
+    }
+}
+
+function triggerFlash(card, spanId){
+    const span = document.getElementById(spanId);
+    if(span){
+        span.classList.add("highlight");
+        setTimeout(()=> span.classList.remove("highlight"), 800);
+    }
+
+    ding.currentTime = 0;
+    ding.play().catch(()=>{});
+    
+    card.classList.add("centered");
+    setTimeout(()=> card.classList.remove("centered"), 1000);
+}
+
+// -------------------------
+// شريط الرسائل (تم تعديل الفواصل لضمان الظهور بالتسلسل المطلوب)
+const tickerTextElement = document.getElementById('tickerText');
+let intervalId = null; 
+const defaultMessage = "مستشفى الشيخ بدوي ترحب بكم وتتمنى لكم الشفاء العاجل";
+
+// فاصل قصير بين الرسائل المخصصة (نص | نص)
+const shortSeparator = "&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp; | &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"; 
+// فاصل طويل جدًا بين نهاية الرسائل المدمجة وبداية تكرارها (للتغطية على الشاشة)
+const loopGap = Array(400).fill('&nbsp;').join('') + ' | ' + Array(400).fill('&nbsp;').join(''); 
+
+function updateMessages(){
+    const raw = localStorage.getItem('messages')||'';
+    // تقسيم الرسائل وإزالة الفراغات واستبدال الـ | بالشعار
+    let msgs = raw.split('\\').filter(m=>m.trim()!=='')
+             .map(m=>m.trim().replace(/\|/g,"<img src='logo.png' style='height:30px; vertical-align:middle;'>")); 
+    
+    startTicker(msgs);
+}
+
+function startTicker(msgs){
+    clearInterval(intervalId); // إيقاف أي مؤقت سابق
+
+    let fullMessage;
+    
+    if(msgs.length === 0){ 
+        // إذا لم يكن هناك رسائل، يتم تكرار الرسالة الافتراضية مع الفراغ الطويل
+        fullMessage = defaultMessage + loopGap + defaultMessage;
+    } else {
+        // يتم دمج الرسائل بفاصل قصير، ثم إضافة الفراغ الطويل، ثم تكرارها
+        let combinedMsgs = msgs.join(shortSeparator);
+        fullMessage = combinedMsgs + loopGap + combinedMsgs; 
+    }
+    
+    tickerTextElement.innerHTML = fullMessage;
+    
+    // حساب مدة الحركة بناءً على طول النص (لتثبيت السرعة)
+    const textLength = fullMessage.length;
+    // تم تحديد السرعة لتكون سريعة (0.1 ثانية لكل حرف)
+    const calculatedDuration = Math.max(15, Math.floor(textLength * 0.1)); 
+
+    
+    // تطبيق الحركة
+    tickerTextElement.style.animation='none'; void tickerTextElement.offsetWidth; // إعادة تهيئة
+    tickerTextElement.style.animation=`scrollNews ${calculatedDuration}s linear infinite`;
+
+}
+
+function updateDisplay(){
+    renderCards();
+    updateMessages();
+    renderMedia(); 
+}
+
+window.addEventListener('updateDisplay', updateDisplay);
+window.addEventListener('storage', (e)=>{
+    if(e.key==='doctorsData' || e.key==='messages' || e.key==='mediaUpdateSignal') updateDisplay(); 
+});
+
+
+window.addEventListener('load', ()=>{
+    openDB().then(updateDisplay).catch(console.error);
+});
+</script>
+
+</body>
+</html>

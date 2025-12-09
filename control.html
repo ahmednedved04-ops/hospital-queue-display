@@ -1,0 +1,317 @@
+<!DOCTYPE html>
+<html lang="ar">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>لوحة التحكم - نظام قائمة الانتظار</title>
+<script src="https://cdn.sheetjs.com/xlsx-latest/package/dist/xlsx.full.min.js"></script>
+<style>
+/* **CSS الخلفية** */
+body { font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; display:flex; flex-direction:column; align-items:center; padding:24px; min-height:100vh; margin:0; overflow:auto; background-color:#f8f9fa; direction: rtl; }
+#bg-video { position:fixed; top:0; left:0; width:100%; height:100%; object-fit:cover; z-index:0; opacity:0.8; }
+#logo-bg { position:fixed; top:50%; left:50%; width:300px; height:300px; background: url('logo.png') no-repeat center/contain; opacity:0.08; transform: translate(-50%, -50%); z-index:0; transition: opacity 2s ease-in-out; }
+.content { position: relative; z-index:1; width:100%; max-width:800px; }
+h1 { margin-bottom:20px; color:#007bff; text-align:center; text-shadow: 1px 1px 3px rgba(0,0,0,0.1); }
+.doctor-control { background: #ffffff; border-radius:10px; padding:15px 20px; margin:15px 0; width:100%;
+display:flex; justify-content:space-between; align-items:center; box-shadow:0 6px 15px rgba(0,0,0,0.1); border-right: 5px solid #007bff; }
+.controls-right { display:flex; gap:10px; align-items:center; }
+button { padding:10px 18px; border:none; border-radius:6px; background:#28a745; color:#fff; font-weight: 600;
+cursor:pointer; transition: background-color 0.3s ease; }
+button:hover { background:#1e7e34; }
+.small { padding:8px 12px; font-size:14px; }
+.panel { background: #ffffff; border-radius:10px; padding:20px; margin-top:15px; box-shadow:0 6px 18px rgba(0,0,0,0.1);
+}
+input[type="text"], textarea { width:100%; padding:10px; border-radius:6px; border:1px solid #ced4da; box-sizing:border-box; margin-bottom: 5px; }
+textarea { min-height:100px; resize:vertical; }
+.right { text-align:right; }
+.btn-warn { background:#ffc107; color:#212529; }
+.btn-warn:hover { background:#d39e00; }
+.btn-danger { background:#dc3545; }
+.btn-danger:hover { background:#c82333; }
+</style>
+</head>
+<body>
+<video autoplay muted loop id="bg-video">
+    <source src="video.mp4" type="video/mp4">
+</video>
+<div id="logo-bg"></div>
+
+<div class="content">
+
+<h1>لوحة التحكم</h1>
+
+<div class="doctor-control" style="flex-direction: column; align-items: flex-start;">
+    <h3 style="margin-top: 0; color: #007bff;">إدارة الأطباء</h3>
+    <div style="display:flex; gap:10px; width: 100%; flex-wrap:wrap;">
+        <input type="text" id="doctorNameInput" placeholder="اسم الدكتور" style="flex: 2;">
+        <input type="text" id="clinicNameInput" placeholder="اسم العيادة" style="flex: 2;">
+        <button onclick="addDoctor()" style="flex: 1;">إضافة</button>
+    </div>
+</div>
+
+<div id="doctorListContainer"></div>
+
+<div class="panel">
+    <div style="font-weight:600; margin-bottom:10px; color: #1e3c72;">رفع فيديو أو صورة لعرضها في الشاشة الرئيسية</div>
+    <div style="display:flex; gap:10px; align-items:center;">
+        <input type="file" id="mediaUploadInput" accept="image/*,video/*" style="flex-grow:1;"/>
+        <button onclick="uploadMedia()" class="small">رفع وعرض</button>
+        <button onclick="clearMedia()" class="small btn-danger">مسح العرض</button>
+    </div>
+    <p style="margin-top:10px; font-size:13px; color:#007bff;">**تم حل مشكلة حجم الملفات.** يمكنك الآن رفع ملفات كبيرة باستخدام تقنية IndexedDB.</p>
+</div>
+
+<div class="panel">
+<div style="display:flex; justify-content:space-between; align-items:center;">
+<div style="font-weight:600; color: #1e3c72;">تقرير الحالات</div>
+<div>
+    <button class="small btn-warn" onclick="exportExcel()">تصدير Excel</button>
+    <button class="small btn-danger" onclick="resetAll()">تصفير كل الحالات</button>
+</div>
+</div>
+<div style="margin-top:8px; color:#6c757d; font-size:14px;">
+سيتم تحميل ملف Excel بملخص حالات الكشف والاستشارة ومتوسط زمن الانتظار.
+</div>
+</div>
+
+<div class="panel">
+<div style="font-weight:600; margin-bottom:10px; color: #1e3c72;">إرسال رسائل للعرض في شريط الأخبار</div>
+<textarea id="messageInput" placeholder="اكتب رسالتك هنا... استخدم | للوجو و \ للفاصل بين الرسائل"></textarea>
+<div style="margin-top:10px; display:flex; gap:10px;">
+    <button onclick="setMessages()" class="small">نشر الرسائل</button>
+    <button onclick="clearMessages()" class="small btn-danger">مسح الرسائل</button>
+</div>
+</div>
+
+<script>
+// ===================================
+// إعداد IndexedDB لتخزين الوسائط الكبيرة 
+// ===================================
+let db;
+const DB_NAME = 'QueueSystemDB';
+const DB_VERSION = 1;
+const STORE_NAME = 'mediaStore';
+
+function openDB() {
+    return new Promise((resolve, reject) => {
+        const request = indexedDB.open(DB_NAME, DB_VERSION);
+
+        request.onupgradeneeded = function(e) {
+            db = e.target.result;
+            if (!db.objectStoreNames.contains(STORE_NAME)) {
+                db.createObjectStore(STORE_NAME, { keyPath: 'id' });
+            }
+        };
+
+        request.onsuccess = function(e) {
+            db = e.target.result;
+            resolve(db);
+        };
+
+        request.onerror = function(e) {
+            console.error("IndexedDB Error:", e.target.error);
+            reject(e.target.error);
+        };
+    });
+}
+
+function storeMedia(mediaFile) {
+    return new Promise(async (resolve, reject) => {
+        try {
+            await openDB();
+            const transaction = db.transaction([STORE_NAME], 'readwrite');
+            const store = transaction.objectStore(STORE_NAME);
+            
+            const clearRequest = store.clear();
+            clearRequest.onsuccess = () => {
+                 const request = store.put({ id: 'currentMedia', file: mediaFile, mimeType: mediaFile.type });
+
+                request.onsuccess = () => {
+                    localStorage.setItem('mediaUpdateSignal', Date.now()); 
+                    resolve();
+                };
+                request.onerror = (e) => reject(e.target.error);
+            };
+            clearRequest.onerror = (e) => reject(e.target.error);
+           
+        } catch (error) {
+            reject(error);
+        }
+    });
+}
+
+// ====================
+// إدارة الوسائط
+// ====================
+async function uploadMedia(){
+    const fileInput = document.getElementById('mediaUploadInput');
+    const file = fileInput.files[0];
+    
+    if(!file) { alert("من فضلك اختر ملف (صورة أو فيديو) لرفعه."); return; }
+    
+    if (file.size > 100 * 1024 * 1024) { 
+        if (!confirm("تحذير: حجم الملف كبير جداً (أكثر من 100 ميجابايت). قد يستغرق التحميل وقتاً طويلاً. هل تريد الاستمرار؟")) {
+            return;
+        }
+    }
+
+    try {
+        await storeMedia(file);
+        alert("تم رفع الملف بنجاح! سيظهر الآن في شاشة العرض.");
+        updateDisplay();
+    } catch(error) {
+        alert("حدث خطأ أثناء تخزين الملف: " + error.message);
+    }
+}
+
+async function clearMedia(){
+    try {
+        await openDB();
+        const transaction = db.transaction([STORE_NAME], 'readwrite');
+        const store = transaction.objectStore(STORE_NAME);
+        const request = store.clear();
+
+        request.onsuccess = () => {
+            localStorage.setItem('mediaUpdateSignal', Date.now()); 
+            alert("تم مسح الوسائط من شاشة العرض.");
+            updateDisplay();
+        };
+        request.onerror = (e) => alert("حدث خطأ أثناء مسح قاعدة البيانات.");
+    } catch(error) {
+         alert("تعذر الوصول إلى قاعدة البيانات لمسح الوسائط.");
+    }
+}
+
+
+// ====================
+// بقية الدوال (إدارة الدكاترة، التقارير، الرسائل)
+// ====================
+if(!localStorage.getItem('doctorsData')) localStorage.setItem('doctorsData', JSON.stringify({}));
+function addDoctor(){
+    const docName = document.getElementById('doctorNameInput').value.trim();
+    const clinicName = document.getElementById('clinicNameInput').value.trim();
+    if(!docName || !clinicName){ alert('من فضلك اكتب اسم الدكتور واسم العيادة'); return; }
+    const key = docName + " - " + clinicName;
+    let data = JSON.parse(localStorage.getItem('doctorsData')||'{}');
+    data[key] = { name: docName, clinic: clinicName, kashf:0, est:0, kashfTimes:[], estTimes:[], lastKashfTime:null, lastEstTime:null };
+    localStorage.setItem('doctorsData', JSON.stringify(data));
+    renderDoctorList();
+    updateDisplay();
+}
+
+function renderDoctorList(){
+    const container = document.getElementById('doctorListContainer');
+    container.innerHTML='';
+    const data = JSON.parse(localStorage.getItem('doctorsData')||'{}');
+    Object.keys(data).forEach(key=>{
+        const doc = data[key];
+        const div = document.createElement('div');
+        div.className = 'doctor-control';
+        div.innerHTML = `
+            <label class="right" style="font-weight: 600;">${doc.name} - ${doc.clinic}</label>
+            <div class="controls-right">
+                <button onclick="addCase('${key}','kashf')">كشف (+1)</button>
+                <button onclick="addCase('${key}','est')">استشارة (+1)</button>
+                <button onclick="resetDoctor('${key}')" class="btn-warn">تصفير</button>
+                <button onclick="deleteDoctor('${key}')" class="btn-danger">حذف</button>
+            </div>
+        `;
+        container.appendChild(div);
+    });
+}
+
+function addCase(key,type){
+    let data = JSON.parse(localStorage.getItem('doctorsData')||'{}');
+    let doc = data[key];
+    if(!doc) return;
+    const now = Date.now();
+    if(type==='kashf'){
+        doc.kashf++;
+        if(doc.lastKashfTime) doc.kashfTimes.push((now - doc.lastKashfTime)/1000);
+        doc.lastKashfTime = now;
+    }
+    if(type==='est'){
+        doc.est++;
+        if(doc.lastEstTime) doc.estTimes.push((now - doc.lastEstTime)/1000);
+        doc.lastEstTime = now;
+    }
+    data[key] = doc;
+    localStorage.setItem('doctorsData', JSON.stringify(data));
+    renderDoctorList();
+    updateDisplay();
+}
+
+function resetDoctor(key){
+    let data = JSON.parse(localStorage.getItem('doctorsData')||'{}');
+    if(!data[key]) return;
+    data[key].kashf=0; data[key].est=0; data[key].kashfTimes=[]; data[key].estTimes=[]; data[key].lastKashfTime=null; data[key].lastEstTime=null;
+    localStorage.setItem('doctorsData', JSON.stringify(data));
+    updateDisplay();
+}
+
+function deleteDoctor(key){
+    if(!confirm("هل أنت متأكد أنك تريد حذف هذا الدكتور؟")) return;
+    let data = JSON.parse(localStorage.getItem('doctorsData')||'{}');
+    delete data[key];
+    localStorage.setItem('doctorsData', JSON.stringify(data));
+    renderDoctorList();
+    updateDisplay();
+}
+
+function resetAll(){
+    if(!confirm("هل تريد تصفير كل الحالات؟")) return;
+    let data = JSON.parse(localStorage.getItem('doctorsData')||'{}');
+    Object.keys(data).forEach(key=>{
+        let doc = data[key]; doc.kashf=0; doc.est=0; doc.kashfTimes=[]; doc.estTimes=[]; doc.lastKashfTime=null; doc.lastEstTime=null;
+    });
+    localStorage.setItem('doctorsData', JSON.stringify(data));
+    alert("تم تصفير كل الحالات بنجاح");
+    renderDoctorList();
+    updateDisplay();
+}
+
+function exportExcel(){
+    let data = JSON.parse(localStorage.getItem('doctorsData')||'{}');
+    let rows = [];
+    Object.keys(data).forEach(key=>{
+        const doc = data[key];
+        const allTimes = [...doc.kashfTimes, ...doc.estTimes];
+        let avg = 0; if(allTimes.length>0) avg = allTimes.reduce((a,b)=>a+b,0)/allTimes.length;
+        rows.push({ Doctor:doc.name, Clinic:doc.clinic, Kashf:doc.kashf, Estshara:doc.est, Total:doc.kashf+doc.est, Avg_Time:formatTime(avg) });
+    });
+    const ws = XLSX.utils.json_to_sheet(rows);
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, ws, "Doctors Report");
+    XLSX.writeFile(wb, "Doctors_Report.xlsx");
+}
+
+function formatTime(seconds){
+    const m = Math.floor(seconds / 60).toString().padStart(2,'0');
+    const s = Math.floor(seconds % 60).toString().padStart(2,'0');
+    return `${m}:${s}`;
+}
+
+function setMessages(){
+    let txt = document.getElementById('messageInput').value.trim();
+    localStorage.setItem('messages', txt);
+    updateDisplay();
+}
+
+function clearMessages(){
+    localStorage.setItem('messages','');
+    updateDisplay();
+}
+
+// إشعار الديسبلاي بالتحديث
+function updateDisplay(){
+    window.dispatchEvent(new CustomEvent('updateDisplay'));
+}
+
+// تحميل أول مرة
+window.addEventListener('load', ()=>{
+    openDB().then(renderDoctorList).catch(console.error);
+    updateDisplay();
+});
+</script>
+</body>
+</html>
